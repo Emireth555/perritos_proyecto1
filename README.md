@@ -79,6 +79,78 @@ curl -i -X DELETE -H "X-Usuario: juan" http://localhost:8081/api/perritos/9999  
 
 **Con Prolog apagado** (`docker compose stop logico`), los servicios protegidos contestan **503** y nadie pasa, ni siquiera Dora. Ver la lista (`GET /api/perritos`) sigue funcionando, porque no está integrado. Se vuelve a prender con `docker compose start logico`.
 
+### P3.3 Usuarios de ejemplo, roles y permisos
+
+Todo está escrito como hechos en `logico/rbac.pl`. Cada rol tiene un permiso directo y hereda los del rol de abajo: visitante < usuario < moderador < admin.
+
+| Usuario | Rol | Permiso directo | Permisos heredados | Puede |
+|---|---|---|---|---|
+| `pedro` | visitante | `ver` | ninguno | ver |
+| `luis` | usuario | `registrar` | `ver` | ver, registrar |
+| `ana` | moderador | `editar` | `registrar`, `ver` | ver, registrar, editar |
+| `dora` | admin | `borrar` | `editar`, `registrar`, `ver` | ver, registrar, editar, borrar |
+
+| En `rbac.pl` | Qué dice |
+|---|---|
+| `hereda(R, S)` | El rol `R` está justo arriba del rol `S` |
+| `directo(R, P)` | Al rol `R` se le asignó directamente el permiso `P` |
+| `usuario(U)` y `rol(U, R)` | El usuario `U` existe y tiene el rol `R` |
+| `tiene(R, P)` | Regla: el rol `R` tiene el permiso `P`, directo o heredado |
+| `puede(U, P)` | Regla: el usuario `U` puede hacer `P`, según su rol |
+| `decision(U, P, D)` | Regla: `D` es `permitido`, `prohibido` o `no_identificado` |
+
+### P3.4 Cómo se prueba (Prolog)
+
+Con la app levantada, abrir `swipl` dentro del contenedor (no hace falta instalarlo):
+
+```bash
+docker compose exec logico swipl rbac.pl
+```
+
+Consultas y lo que contestan (para salir, `halt.`):
+
+```prolog
+?- puede(luis, borrar).
+false.
+
+?- findall(P, puede(ana, P), L).
+L = [editar, registrar, ver].
+
+?- decision(pedro, ver, D).
+D = permitido.
+
+?- decision(luis, registrar, D).
+D = permitido.
+
+?- decision(luis, borrar, D).
+D = prohibido.
+
+?- decision(ana, editar, D).
+D = permitido.
+
+?- decision(dora, borrar, D).
+D = permitido.
+
+?- decision(juan, ver, D).
+D = no_identificado.
+```
+
+Los tres endpoints de Prolog, por el proxy (en PowerShell, escribir `curl.exe` en lugar de `curl`):
+
+```bash
+curl -i "http://localhost:8081/rbac/usuarios"                           # 200, los usuarios con su rol
+curl -i "http://localhost:8081/rbac/permisos?usuario=ana"               # 200, editar, registrar y ver
+curl -i "http://localhost:8081/rbac/puede?usuario=ana&permiso=editar"   # 200 permitido
+curl -i "http://localhost:8081/rbac/puede?usuario=ana&permiso=borrar"   # 403 prohibido
+curl -i "http://localhost:8081/rbac/puede?usuario=juan&permiso=ver"     # 401 no_identificado
+```
+
+Después de cambiar `logico/rbac.pl` hay que reconstruir el servicio:
+
+```bash
+docker compose up -d --build logico
+```
+
 ## Proyecto 2: Elixir, Docker y túnel de Cloudflare
 
 Esta es la siguiente versión de la app del Proyecto 1, en el mismo repositorio. **Para levantar y entender el P2, siga esta sección.** Las secciones numeradas del 1 al 12 más abajo describen el P1; en particular, las instrucciones de `node server.js` (sección 6) y de `cloudflared` a mano (sección 7.2) ya no se usan: ahora todo lo levanta Docker.
