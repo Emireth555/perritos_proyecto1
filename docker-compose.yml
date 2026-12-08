@@ -64,6 +64,11 @@ services:
       bd:
         condition: service_healthy
 
+  logico:
+    build: ./logico
+    init: true         # para que el contenedor se detenga sin esperar 10 s
+    # sin "ports": se le habla por la red interna de Docker
+
   proxy:
     image: nginx:1.27-alpine
     volumes:
