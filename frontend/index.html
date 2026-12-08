@@ -25,6 +25,17 @@
       <p>Reporta un perrito de la calle para que rescates y vecinos puedan ubicarlo.</p>
     </header>
 
+    <!-- ===================== P3: ENTRAR COMO… ===================== -->
+    <!-- Los usuarios y sus permisos salen de Prolog (/rbac/usuarios y /rbac/permisos).
+         Aquí no hay ningún usuario ni rol escrito. -->
+    <div class="card-form">
+      <div class="form-group">
+        <label for="usuario-actual">Entrar como…</label>
+        <select id="usuario-actual"><option value="">(sin usuario)</option></select>
+        <p id="usuario-permisos" class="ayuda"></p>
+      </div>
+    </div>
+
     <!-- Navegación por pestañas -->
     <nav class="tabs-nav">
       <button data-vista="registro" class="tab activo">Registrar</button>
@@ -197,6 +208,9 @@
     <section id="vista-detalle" class="vista hidden">
       <button id="btn-volver-lista" class="btn-secondary">&larr; Volver</button>
       <div id="detalle-contenido" class="card-form"></div>
+      <!-- P3: pide el permiso 'borrar' (lo decide Prolog en el backend) -->
+      <button type="button" id="btn-borrar" class="btn-secondary">🗑️ Borrar perrito</button>
+      <div id="detalle-msg" class="alert-box hidden"></div>
     </section>
 
   </div>

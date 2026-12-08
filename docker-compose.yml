@@ -40,6 +40,7 @@ services:
       DB_PASSWORD: ${BD_PASSWORD}
       DB_NAME: ${BD_NOMBRE}
       RUTA_IMAGENES: /imagenes
+      RBAC_URL: http://logico:8000   # P3: el backend le pregunta a Prolog
     volumes:
       - imagenes:/imagenes
     depends_on:
@@ -69,7 +70,7 @@ services:
       - ./proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8081:80"   # local: http://localhost:8081
-    depends_on: [frontend, backend, funcional]
+    depends_on: [frontend, backend, funcional, logico]
 
   tunel:
     image: cloudflare/cloudflared:latest

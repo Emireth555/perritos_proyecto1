@@ -20,6 +20,65 @@ Aplicación web para registrar perritos de la calle: quien encuentra uno le toma
 11. [Paradigmas e idempotencia](#11-paradigmas-e-idempotencia)
 12. [Despliegue (punto extra)](#12-despliegue-punto-extra)
 
+## Proyecto 3: permisos con un RBAC en Prolog
+
+### P3.1 Integración escogida: la 2 (un servicio web del backend le pregunta a Prolog por HTTP)
+
+El backend de Node **bloquea** los servicios según lo que conteste Prolog. Ni el backend ni la página saben quién tiene qué permiso: cada servicio solo dice **qué permiso necesita**, y el RBAC de `logico/rbac.pl` dice si el usuario lo tiene.
+
+| Servicio | Permiso que pide | Dónde se pregunta |
+|---|---|---|
+| `GET /api/perritos`, `GET /api/perritos/:id` | ninguno (sin integrar) | — |
+| `POST /api/perritos` (registrar) | `registrar` | `backend/routes/perritos.js`, `exigir('registrar')` antes de recibir la foto |
+| `DELETE /api/perritos/:id` (borrar) | `borrar` | `backend/routes/perritos.js`, `exigir('borrar')` |
+
+Cómo viaja una petición, por ejemplo cuando Luis le da a "Borrar perrito":
+
+```
+página ── DELETE /api/perritos/7   (X-Usuario: luis) ──▶ backend
+backend ── GET http://logico:8000/rbac/puede?usuario=luis&permiso=borrar ──▶ Prolog
+Prolog  ── 403 {"decision":"prohibido"} ──▶ backend
+backend ── 403 {"error":"No tienes permiso para hacer esto"} ──▶ página
+```
+
+- `backend/rbac.js`: `preguntar(usuario, permiso)` llama a `/rbac/puede` y regresa el código (200 permitido, 403 prohibido, 401 no identificado; **503** si Prolog no responde, y entonces nadie pasa). `exigir(permiso)` es el middleware que usan las rutas.
+- `frontend`: el selector **"Entrar como…"** se llena con `GET /rbac/usuarios` y muestra lo que puede cada uno con `GET /rbac/permisos`. Cada registro y cada borrado mandan el usuario escogido en el encabezado `X-Usuario`. Si el backend contesta 401 se avisa "Escoge un usuario"; si contesta 403, "No tienes permiso para hacer esto".
+- `proxy/nginx.conf`: ruta `/rbac/` hacia `logico:8000`, para que la página llegue a Prolog.
+- `docker-compose.yml`: el backend recibe `RBAC_URL: http://logico:8000`.
+
+> Esto **identifica**, no autentica: cualquiera puede decir que es Dora. Para este proyecto basta, porque lo que se prueba es el RBAC.
+
+### P3.2 Cómo se prueba (la app)
+
+Levantar todo con `docker compose up --build` y abrir http://localhost:8081.
+
+**Desde la página**, del rol más bajo al más alto:
+
+1. **(sin usuario)**: registrar un perrito da "Escoge un usuario" (401).
+2. **pedro (visitante)**: dice "pedro puede: ver". Registrar da "No tienes permiso para hacer esto" (403).
+3. **luis (usuario)**: registrar funciona. En Lista, abrir un perrito y darle a "Borrar perrito" da 403.
+4. **ana (moderador)**: igual que Luis para registrar y borrar, pero la página muestra que además puede `editar`.
+5. **dora (admin)**: registrar y borrar funcionan.
+
+**Con curl** (desde otra terminal, por el proxy):
+
+```bash
+# Lo que contesta Prolog directamente
+curl -i "http://localhost:8081/rbac/puede?usuario=luis&permiso=borrar"     # 403 prohibido
+
+# Registrar: 403 = lo bloqueó Prolog; 400 "Falta la foto" = Prolog lo dejó pasar y el servicio siguió
+curl -i -X POST -H "X-Usuario: pedro" http://localhost:8081/api/perritos  # 403
+curl -i -X POST -H "X-Usuario: luis"  http://localhost:8081/api/perritos  # 400 (sí pasó)
+curl -i -X POST                       http://localhost:8081/api/perritos  # 401 sin X-Usuario
+
+# Borrar (id 9999 no existe: si da 404 es que Prolog dejó pasar y no se borra nada real)
+curl -i -X DELETE -H "X-Usuario: ana"  http://localhost:8081/api/perritos/9999   # 403
+curl -i -X DELETE -H "X-Usuario: dora" http://localhost:8081/api/perritos/9999   # 404 (sí pasó)
+curl -i -X DELETE -H "X-Usuario: juan" http://localhost:8081/api/perritos/9999   # 401 no existe
+```
+
+**Con Prolog apagado** (`docker compose stop logico`), los servicios protegidos contestan **503** y nadie pasa, ni siquiera Dora. Ver la lista (`GET /api/perritos`) sigue funcionando, porque no está integrado. Se vuelve a prender con `docker compose start logico`.
+
 ## Proyecto 2: Elixir, Docker y túnel de Cloudflare
 
 Esta es la siguiente versión de la app del Proyecto 1, en el mismo repositorio. **Para levantar y entender el P2, siga esta sección.** Las secciones numeradas del 1 al 12 más abajo describen el P1; en particular, las instrucciones de `node server.js` (sección 6) y de `cloudflared` a mano (sección 7.2) ya no se usan: ahora todo lo levanta Docker.

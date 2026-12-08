@@ -21,6 +21,60 @@ function generarClave() {
 }
 
 // ---------------------------------------------------------------------------
+// P3: "Entrar como…" — los usuarios y sus permisos salen de Prolog.
+// La página NO decide nada: solo manda X-Usuario y el backend le pregunta
+// a Prolog. Aquí no hay ningún "if rol == ..." ni usuarios escritos.
+// ---------------------------------------------------------------------------
+const RBAC = '/rbac';
+const selectorUsuario = document.getElementById('usuario-actual');
+
+// El usuario escogido ('' si no se escogió ninguno).
+function usuarioActual() {
+  return selectorUsuario.value;
+}
+
+// Llena el selector con GET /rbac/usuarios.
+async function cargarUsuarios() {
+  try {
+    const usuarios = await (await fetch(`${RBAC}/usuarios`)).json();
+    usuarios.forEach((u) => {
+      const opcion = document.createElement('option');
+      opcion.value = u.usuario;
+      opcion.textContent = `${u.usuario} (${u.rol})`;
+      selectorUsuario.appendChild(opcion);
+    });
+  } catch (err) {
+    document.getElementById('usuario-permisos').textContent = 'No se pudo hablar con el servicio de permisos.';
+  }
+}
+
+// Muestra lo que puede el usuario escogido, con GET /rbac/permisos.
+async function mostrarPermisos() {
+  const texto = document.getElementById('usuario-permisos');
+  const usuario = usuarioActual();
+  if (!usuario) {
+    texto.textContent = 'Escoge un usuario para registrar o borrar.';
+    return;
+  }
+  try {
+    const r = await (await fetch(`${RBAC}/permisos?usuario=${encodeURIComponent(usuario)}`)).json();
+    texto.textContent = `${r.usuario} puede: ${r.permisos.join(', ') || 'nada'}`;
+  } catch (err) {
+    texto.textContent = 'No se pudo hablar con el servicio de permisos.';
+  }
+}
+
+selectorUsuario.addEventListener('change', mostrarPermisos);
+
+// Aviso para cada código con el que el backend bloquea (null si no es un bloqueo).
+function avisoBloqueo(status) {
+  if (status === 401) return 'Escoge un usuario';
+  if (status === 403) return 'No tienes permiso para hacer esto';
+  if (status === 503) return 'El servicio de permisos no responde';
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Navegación por pestañas
 // ---------------------------------------------------------------------------
 document.querySelectorAll('.tab').forEach((btn) => {
@@ -194,11 +248,16 @@ document.getElementById('form-perrito').addEventListener('submit', async (e) => 
   btnSubmit.querySelector('span').textContent = 'Registrando...';
 
   try {
-    const resp = await fetch(`${API}/perritos`, { method: 'POST', body: datos });
+    // P3: X-Usuario dice quién registra; el backend le pregunta a Prolog por 'registrar'
+    const resp = await fetch(`${API}/perritos`, {
+      method: 'POST',
+      body: datos,
+      headers: { 'X-Usuario': usuarioActual() },
+    });
     const resultado = await resp.json();
 
     if (!resp.ok) {
-      mostrarAlerta(resultado.error || 'No se pudo registrar el perrito', 'error');
+      mostrarAlerta(avisoBloqueo(resp.status) || resultado.error || 'No se pudo registrar el perrito', 'error');
       return;
     }
 
@@ -217,8 +276,8 @@ document.getElementById('form-perrito').addEventListener('submit', async (e) => 
   }
 });
 
-function mostrarAlerta(texto, tipo) {
-  const el = document.getElementById('alert-box');
+function mostrarAlerta(texto, tipo, idCaja = 'alert-box') {
+  const el = document.getElementById(idCaja);
   el.textContent = texto;
   el.classList.remove('hidden');
   el.style.background = tipo === 'error' ? '#ffe3e3' : '#dcfce7';
@@ -403,8 +462,12 @@ async function cargarLista() {
   });
 }
 
+let perritoEnDetalle = null; // P3: el id que borra el botón "Borrar perrito"
+
 async function verDetalle(id) {
   const p = await fetch(`${API}/perritos/${id}`).then((r) => r.json());
+  perritoEnDetalle = id;
+  document.getElementById('detalle-msg').classList.add('hidden');
   document.getElementById('detalle-contenido').innerHTML = `
     <img src="${API}/imagenes/${p.foto_archivo}" style="width:100%; border-radius:12px" />
     <h2>${p.nombre}</h2>
@@ -420,8 +483,36 @@ async function verDetalle(id) {
 
 document.getElementById('btn-volver-lista').addEventListener('click', () => mostrarVista('lista'));
 
+// P3: borrar. El backend le pregunta a Prolog por 'borrar' antes de tocar la BD.
+document.getElementById('btn-borrar').addEventListener('click', async () => {
+  if (!confirm('¿Seguro que quieres borrar este perrito?')) return;
+  try {
+    const resp = await fetch(`${API}/perritos/${perritoEnDetalle}`, {
+      method: 'DELETE',
+      headers: { 'X-Usuario': usuarioActual() },
+    });
+    const resultado = await resp.json();
+
+    if (!resp.ok) {
+      mostrarAlerta(avisoBloqueo(resp.status) || resultado.error || 'No se pudo borrar el perrito', 'error', 'detalle-msg');
+      return;
+    }
+
+    // Si había una búsqueda activa, quitamos de ahí al perrito borrado
+    if (resultadosFiltrados) {
+      resultadosFiltrados = resultadosFiltrados.filter((p) => String(p.id) !== String(perritoEnDetalle));
+    }
+    mostrarAlerta('Perrito borrado.', 'exito', 'detalle-msg');
+    setTimeout(() => mostrarVista('lista'), 800);
+  } catch (err) {
+    mostrarAlerta('Error de conexión.', 'error', 'detalle-msg');
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Arranque
 // ---------------------------------------------------------------------------
+cargarUsuarios();
+mostrarPermisos();
 cargarCatalogos();
 iniciarMapaFormulario();
