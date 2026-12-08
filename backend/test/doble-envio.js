@@ -50,6 +50,7 @@ function crearFormulario(clave) {
 async function enviar(clave) {
   const res = await fetch(`${BASE}/api/perritos`, {
     method: 'POST',
+    headers: { 'X-Usuario': 'luis' }, // P3: registrar pide permiso a Prolog
     body: crearFormulario(clave),
   });
   return { status: res.status, cuerpo: await res.json() };

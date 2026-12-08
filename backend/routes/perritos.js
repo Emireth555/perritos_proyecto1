@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const { upload, validarYGuardarImagen, RUTA_IMAGENES } = require('../middleware/upload');
+const { exigir } = require('../rbac'); // Proyecto 3: le pregunta a Prolog
 const path = require('path');
 const fs = require('fs');
 
@@ -22,8 +23,10 @@ function borrarFotoSiExiste(nombreArchivo) {
 
 // ---------------------------------------------------------------------------
 // POST /api/perritos — crear un registro (IDEMPOTENTE)
+// Proyecto 3: pide el permiso 'registrar'. exigir() va ANTES de multer,
+// así que sin permiso la foto ni se lee ni se escribe a disco.
 // ---------------------------------------------------------------------------
-router.post('/', upload.single('foto'), validarYGuardarImagen, async (req, res) => {
+router.post('/', exigir('registrar'), upload.single('foto'), validarYGuardarImagen, async (req, res) => {
     const conn = await pool.getConnection();
     try {
         const {
@@ -162,6 +165,32 @@ router.get('/:id', async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'No se pudo obtener el registro' });
+    }
+});
+
+// ---------------------------------------------------------------------------
+// DELETE /api/perritos/:id — borrar un registro (Proyecto 3)
+// Pide el permiso 'borrar'. Sus colores extra se borran solos
+// (perrito_colores tiene ON DELETE CASCADE) y también se borra su foto.
+// ---------------------------------------------------------------------------
+router.delete('/:id', exigir('borrar'), async (req, res) => {
+    try {
+        const [[perrito]] = await pool.query('SELECT foto_archivo FROM perritos WHERE id = ?', [req.params.id]);
+        if (!perrito) return res.status(404).json({ error: 'Perrito no encontrado' });
+
+        await pool.query('DELETE FROM perritos WHERE id = ?', [req.params.id]);
+
+        // Los datos de muestra comparten fotos: solo se borra si ya nadie la usa.
+        const [[{ usos }]] = await pool.query(
+            'SELECT COUNT(*) AS usos FROM perritos WHERE foto_archivo = ?',
+            [perrito.foto_archivo]
+        );
+        if (Number(usos) === 0) borrarFotoSiExiste(perrito.foto_archivo);
+
+        res.json({ borrado: Number(req.params.id) });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'No se pudo borrar el perrito' });
     }
 });
 
