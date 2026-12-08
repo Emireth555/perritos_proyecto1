@@ -179,7 +179,14 @@ router.delete('/:id', exigir('borrar'), async (req, res) => {
         if (!perrito) return res.status(404).json({ error: 'Perrito no encontrado' });
 
         await pool.query('DELETE FROM perritos WHERE id = ?', [req.params.id]);
-        borrarFotoSiExiste(perrito.foto_archivo);
+
+        // Los datos de muestra comparten fotos: solo se borra si ya nadie la usa.
+        const [[{ usos }]] = await pool.query(
+            'SELECT COUNT(*) AS usos FROM perritos WHERE foto_archivo = ?',
+            [perrito.foto_archivo]
+        );
+        if (Number(usos) === 0) borrarFotoSiExiste(perrito.foto_archivo);
+
         res.json({ borrado: Number(req.params.id) });
     } catch (err) {
         console.error(err);
